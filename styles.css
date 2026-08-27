@@ -93,16 +93,49 @@ label { font-weight: 500; display: block; margin-bottom: 0.35em; }
   position: fixed;
   inset: 0;
   background: var(--ground);
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
   padding: var(--pad);
   z-index: 60;
   text-align: center;
 }
-/* The .gate display:grid above would otherwise override the `hidden`
-   attribute's UA display:none, leaving the gate stuck on screen. */
+/* The .gate display above would otherwise override the `hidden` attribute's
+   UA display:none, leaving the gate stuck on screen. Same for the steps. */
 .gate[hidden] { display: none; }
-.gate .gate-inner { max-width: 34rem; }
+.gate-step[hidden] { display: none; }
+.gate .gate-inner { max-width: 40rem; margin: auto; width: 100%; }
+
+.gate-q {
+  font-family: var(--serif);
+  font-size: clamp(1.2rem, 3vw, 1.6rem);
+  color: var(--ink);
+  margin: 0 0 2rem;
+}
+.gate-sessions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0.6rem;
+  margin: 0 0 1.4rem;
+  text-align: left;
+}
+.gate-session-btn {
+  border: 1px solid var(--line);
+  background: var(--white);
+  border-radius: 10px;
+  padding: 0.7rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.gate-session-btn:hover { border-color: var(--ink); background: var(--white); }
+.gate-session-btn .n {
+  font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft);
+}
+.gate-session-btn .t { font-family: var(--serif); font-size: 1.1rem; }
+.gate-session-btn .done { color: var(--red); font-size: 0.72rem; font-weight: 600; }
+.gate-back { background: transparent; border-color: transparent; color: var(--ink-soft); }
+.gate-back:hover { background: var(--ground-2); }
 .gate .kicker {
   font-size: 0.8rem;
   letter-spacing: 0.14em;

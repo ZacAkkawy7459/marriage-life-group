@@ -739,7 +739,7 @@ const SESSIONS = [
   },
   {
     n: 4,
-    title: "Conflict and repair",
+    title: "Conflict and Repair",
     premise: "Strong couples aren't the ones who fight less. They're the ones who come back faster.",
     scripture: ["s4-eph-4-26-27", "s4-matt-5-23-24"],
     beats: [
@@ -761,7 +761,7 @@ const SESSIONS = [
   },
   {
     n: 5,
-    title: "The ledger",
+    title: "The Ledger",
     premise: "Repair ends a fight. Forgiveness clears the ledger. They're not the same thing.",
     scripture: ["s5-col-3-13", "s5-matt-18-21-35"],
     beats: [
@@ -783,7 +783,7 @@ const SESSIONS = [
   },
   {
     n: 6,
-    title: "Rhythm and rest",
+    title: "Rhythm and Rest",
     premise: "Your diary is a spiritual document.",
     scripture: ["s6-mark-6-31", "s6-gen-2-2-3"],
     beats: [
@@ -805,7 +805,7 @@ const SESSIONS = [
   },
   {
     n: 7,
-    title: "The unglamorous stuff",
+    title: "The Unglamorous Stuff",
     premise: "Invisible work stays invisible right up until it stops.",
     scripture: ["s7-john-13-3-15", "s7-phil-2-3-4"],
     beats: [
@@ -827,7 +827,7 @@ const SESSIONS = [
   },
   {
     n: 8,
-    title: "Praying together",
+    title: "Praying Together",
     premise: "Almost every Christian couple believes they should. Very few do.",
     scripture: ["s8-matt-18-19-20", "s8-col-3-16"],
     beats: [
@@ -849,7 +849,7 @@ const SESSIONS = [
   },
   {
     n: 9,
-    title: "What we brought with us",
+    title: "What We Brought with Us",
     premise: "You married a family, not just a person.",
     scripture: ["s9-gen-2-24", "s9-exod-20-12"],
     beats: [
@@ -894,7 +894,7 @@ const SESSIONS = [
   },
   {
     n: 11,
-    title: "Hard seasons",
+    title: "Hard Seasons",
     premise: "Ecclesiastes doesn't promise every season is good. It promises every season is a season.",
     scripture: ["s11-eccl-3-1-8", "s11-rom-5-3-5", "s11-2cor-1-3-4"],
     beats: [
@@ -917,7 +917,7 @@ const SESSIONS = [
   },
   {
     n: 12,
-    title: "What our marriage is for",
+    title: "What Our Marriage Is For",
     premise: "A marriage turned only inward gets small.",
     scripture: ["s12-josh-24-15", "s12-matt-5-14-16"],
     beats: [

@@ -2,7 +2,7 @@
  * Makes the site work offline once loaded. A dropped connection mid-session
  * never loses the page. Bump CACHE when you change the app files.
  */
-var CACHE = "mlg-v2";
+var CACHE = "mlg-v3";
 var CORE = ["./", "./index.html", "./styles.css", "./sessions.js"];
 
 self.addEventListener("install", function (e) {

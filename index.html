@@ -9,17 +9,28 @@
 <link rel="stylesheet" href="styles.css" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230A2540'/%3E%3Cpath d='M16 24s-7-4.5-7-9.5A3.8 3.8 0 0 1 16 12a3.8 3.8 0 0 1 7 2.5C23 19.5 16 24 16 24z' fill='%23FFC72C'/%3E%3C/svg%3E" />
 
-<!-- ============ Opening gate ============ -->
+<!-- ============ Opening gate — step 1: welcome/role, step 2: session ============ -->
 <div class="gate" id="gate" hidden>
   <div class="gate-inner">
-    <div class="kicker">Marriage Life Group</div>
-    <p class="whoami" id="gate-session">Tonight’s session</p>
-    <h1>Are you leading tonight,<br />or joining in?</h1>
-    <div class="choices">
-      <button class="primary" data-role="leader">I’m leading</button>
-      <button data-role="participant">I’m joining in</button>
+    <!-- Step 1 — Welcome + role -->
+    <div class="gate-step" id="gate-role">
+      <div class="kicker">Marriage Life Group</div>
+      <h1>Welcome</h1>
+      <p class="gate-q">Are you leading tonight, or joining in?</p>
+      <div class="choices">
+        <button class="primary" data-role="leader">I’m leading</button>
+        <button data-role="participant">I’m joining in</button>
+      </div>
+      <p class="privacy">Nothing you type here leaves this laptop.</p>
     </div>
-    <p class="privacy">Nothing you type here leaves this laptop.</p>
+    <!-- Step 2 — Which session -->
+    <div class="gate-step" id="gate-pick" hidden>
+      <div class="kicker">Marriage Life Group</div>
+      <h1>What session are you entering?</h1>
+      <p class="gate-q" id="gate-role-echo"></p>
+      <div class="gate-sessions" id="gate-sessions"></div>
+      <button class="gate-back" id="gate-back" type="button">← Back</button>
+    </div>
   </div>
 </div>
 
@@ -242,13 +253,18 @@
 
     el.innerHTML =
       '<div class="eyebrow">Start</div>' +
-      '<h2 class="tab-title">Choose tonight’s session</h2>' +
+      '<h2 class="tab-title">Choose Tonight’s Session</h2>' +
       '<div class="session-picker">' + chips + "</div>" +
       '<div class="measure">' +
       '<div class="eyebrow" style="color:var(--ink-soft)">Session ' + s.n + "</div>" +
       '<h2 class="tab-title" style="margin-bottom:.6rem">' + esc(s.title) + "</h2>" +
       '<p class="premise">' + esc(s.premise) + "</p>" +
       '<div class="card"><h3>How the night runs</h3><p class="runs">' + esc(META.howItRuns) + "</p></div>" +
+      (isLeader() ?
+        '<div class="card"><h3>Run sheet — 75 minutes <span class="leader-only-flag" style="vertical-align:middle">Leader</span></h3>' +
+        '<table class="run-sheet"><tbody>' +
+        META.runSheet.map(function (r) { return '<tr><td class="t">' + esc(r.time) + "</td><td>" + esc(r.block) + "</td></tr>"; }).join("") +
+        "</tbody></table></div>" : "") +
       '<div class="card stack">' +
       '<div><label for="nm">Your name (or your names)</label>' +
       '<input id="nm" type="text" data-field="name" value="' + esc(d.name) + '" placeholder="e.g. Tristan & Elyse" /></div>' +
@@ -278,7 +294,7 @@
     }).join("");
     el.innerHTML =
       '<div class="eyebrow">Scripture</div>' +
-      '<h2 class="tab-title">Read it slowly</h2>' +
+      '<h2 class="tab-title">Read it Slowly</h2>' +
       '<p class="hint measure" style="margin-bottom:1.6rem">Select any words to highlight them. Highlights stay on this device, month to month, and print into your PDF.</p>' +
       body + navFooter("message", "Next: Message");
     wireScripture(el);
@@ -303,10 +319,6 @@
         '<p style="margin:.2rem 0 .8rem" id="ct-script">' + esc(scriptText) + "</p>" +
         '<label for="rt">Return time (everyone rejoins) <span class="hint">also post this into the group chat</span></label>' +
         '<input id="rt" type="time" value="' + esc(rt) + '" style="max-width:12rem" /></div>';
-      html += '<details class="notes-disclosure" style="margin-top:1.2rem"><summary>Run sheet — 75 minutes</summary>' +
-        '<span class="leader-only-flag">Leader view</span><table class="run-sheet"><tbody>' +
-        META.runSheet.map(function (r) { return '<tr><td class="t">' + esc(r.time) + "</td><td>" + esc(r.block) + "</td></tr>"; }).join("") +
-        "</tbody></table></details>";
       if (s.n === 1) html += '<div class="leader-note" style="margin-top:1.2rem"><div class="lk">Announce the rhythm tonight</div>' +
         '<p style="margin:0 0 .6rem">' + esc(META.session1Rhythm) + "</p><p class='hint' style='margin:0'>" + esc(META.leaderTip) + "</p></div>";
       html += "</div>";
@@ -368,7 +380,7 @@
     el.innerHTML =
       '<div class="commit-stage">' +
       '<div class="eyebrow">Commitment</div>' +
-      '<h2 class="tab-title">Our commitment this month</h2>' +
+      '<h2 class="tab-title">Our Commitment This Month</h2>' +
       '<p class="commit-lead">' + esc(s.commitment) + "</p>" +
       '<div class="commit-field"><label for="c-what">One concrete habit — not a sentiment</label>' +
       '<textarea id="c-what" class="big" rows="2" data-c="what">' + esc(c.what) + "</textarea></div>" +
@@ -397,7 +409,7 @@
         '<button class="rm-row" data-rm="' + i + '" title="Remove row" aria-label="Remove row">✕</button></div>';
     }).join("");
     el.innerHTML =
-      '<div class="eyebrow">Share</div><h2 class="tab-title">Into the group chat</h2>' +
+      '<div class="eyebrow">Share</div><h2 class="tab-title">Into the Group Chat</h2>' +
       '<div class="card measure"><h3>Your message</h3>' +
       '<p class="hint" style="margin-bottom:.7rem">Built from what you ticked, plus your commitment. Copy it, then paste into the chat.</p>' +
       '<textarea class="draft-box" id="draft" rows="10" readonly aria-label="Group chat message">' + esc(buildShareText()) + "</textarea>" +
@@ -423,7 +435,7 @@
 
   RENDER.close = function () {
     var el = panelEl("close"), s = sess();
-    var html = '<div class="eyebrow">Close</div><h2 class="tab-title">Before everyone drops off</h2>' +
+    var html = '<div class="eyebrow">Close</div><h2 class="tab-title">Before Everyone Drops Off</h2>' +
       '<p class="closing-words">' + esc(s.closing) + "</p>" +
       '<div class="card measure"><h3>In two weeks</h3>' +
       '<p>You’ll get a note in the group chat asking for one honest line about how it’s going:</p>' +
@@ -636,27 +648,64 @@
   }
 
   // ---------- session / gate flow ----------
+  var pendingRole = null;
+
+  // Switching sessions from inside the app (Start-tab picker) — inherit the
+  // current role, never re-run the opening gate.
   function gotoSession(n) {
     if (n === state.n) { switchTab("start"); return; }
+    var inherit = state.data.role;
     persist();
     state.n = n; state.data = loadSession(n); state._returnTime = "";
+    if (!state.data.role) state.data.role = inherit || "participant";
+    persist();
     writeJSON(K.meta, { lastSession: n });
-    if (!state.data.role) { showGate(); }
-    else { updateTag(); renderFooter(); switchTab("start"); }
+    updateTag(); renderFooter(); switchTab("start");
+  }
+  function showGateStep(step) {
+    q("#gate-role").hidden = step !== "role";
+    q("#gate-pick").hidden = step !== "pick";
   }
   function showGate() {
+    pendingRole = null;
     q("#app").hidden = true;
-    var g = q("#gate"); g.hidden = false;
-    q("#gate-session").textContent = "Session " + state.n + " — " + sess().title;
+    q("#gate").hidden = false;
+    showGateStep("role");
   }
+  // Step 1 → step 2
   function chooseRole(role) {
-    state.data.role = role; persist();
-    q("#gate").hidden = true; q("#app").hidden = false;
+    pendingRole = role;
+    q("#gate-role-echo").textContent = role === "leader" ? "Leading tonight." : "Joining in tonight.";
+    buildGateSessions();
+    showGateStep("pick");
+  }
+  function buildGateSessions() {
+    var host = q("#gate-sessions");
+    host.innerHTML = S.map(function (x) {
+      return '<button class="gate-session-btn" type="button" data-enter="' + x.n + '">' +
+        '<span class="n">Session ' + x.n + (isDone(x.n) ? ' · <span class="done">committed</span>' : "") + "</span>" +
+        '<span class="t">' + esc(x.title) + "</span></button>";
+    }).join("");
+    host.querySelectorAll("[data-enter]").forEach(function (b) {
+      b.addEventListener("click", function () { enterSession(+b.dataset.enter); });
+    });
+  }
+  // Step 2 → into the app
+  function enterSession(n) {
+    state.n = n;
+    state.data = loadSession(n);
+    state.data.role = pendingRole || state.data.role || "participant";
+    state._returnTime = "";
+    persist();
+    writeJSON(K.meta, { lastSession: n });
+    q("#gate").hidden = true;
+    q("#app").hidden = false;
     updateTag(); renderFooter(); switchTab("start");
   }
   document.querySelectorAll("#gate [data-role]").forEach(function (b) {
     b.addEventListener("click", function () { chooseRole(b.dataset.role); });
   });
+  q("#gate-back").addEventListener("click", function () { showGateStep("role"); });
 
   // ---------- global input autosave (name/date/notes/lastMonth) ----------
   document.addEventListener("input", function (e) {
