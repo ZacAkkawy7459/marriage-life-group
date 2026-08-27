@@ -99,6 +99,9 @@ label { font-weight: 500; display: block; margin-bottom: 0.35em; }
   z-index: 60;
   text-align: center;
 }
+/* The .gate display:grid above would otherwise override the `hidden`
+   attribute's UA display:none, leaving the gate stuck on screen. */
+.gate[hidden] { display: none; }
 .gate .gate-inner { max-width: 34rem; }
 .gate .kicker {
   font-size: 0.8rem;
