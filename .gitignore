@@ -1,0 +1,16 @@
+# Never commit the NLT API key. The key is only used at build time by
+# tools/fetch-passages.py and never ships to the browser.
+.env
+*.key
+nlt-key.txt
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.pyc

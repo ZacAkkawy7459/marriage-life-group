@@ -1,0 +1,774 @@
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Marriage Life Group</title>
+<meta name="description" content="A private, per-device companion for the Marriage Life Group monthly sessions. Nothing you type leaves your laptop." />
+<meta name="theme-color" content="#FBF8F3" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,18..72,400;0,18..72,500;0,18..72,600;1,18..72,400;1,18..72,500&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230A2540'/%3E%3Cpath d='M16 24s-7-4.5-7-9.5A3.8 3.8 0 0 1 16 12a3.8 3.8 0 0 1 7 2.5C23 19.5 16 24 16 24z' fill='%23FFC72C'/%3E%3C/svg%3E" />
+
+<!-- ============ Opening gate ============ -->
+<div class="gate" id="gate" hidden>
+  <div class="gate-inner">
+    <div class="kicker">Marriage Life Group</div>
+    <p class="whoami" id="gate-session">Tonight’s session</p>
+    <h1>Are you leading tonight,<br />or joining in?</h1>
+    <div class="choices">
+      <button class="primary" data-role="leader">I’m leading</button>
+      <button data-role="participant">I’m joining in</button>
+    </div>
+    <p class="privacy">Nothing you type here leaves this laptop.</p>
+  </div>
+</div>
+
+<!-- ============ App ============ -->
+<div class="app" id="app" hidden>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="title">Marriage Life Group</span>
+        <span class="session-tag" id="session-tag"></span>
+      </div>
+      <nav class="tabs" id="tabs" role="tablist" aria-label="Session sections"></nav>
+    </div>
+  </header>
+
+  <main class="main" id="main">
+    <section class="panel" data-tab="start" role="tabpanel"></section>
+    <section class="panel" data-tab="scripture" role="tabpanel"></section>
+    <section class="panel" data-tab="message" role="tabpanel"></section>
+    <section class="panel" data-tab="questions" role="tabpanel"></section>
+    <section class="panel" data-tab="commitment" role="tabpanel"></section>
+    <section class="panel" data-tab="share" role="tabpanel"></section>
+    <section class="panel" data-tab="close" role="tabpanel"></section>
+  </main>
+
+  <footer class="appfoot">
+    <div class="appfoot-inner">
+      <div>Nothing you type here leaves this laptop. Everything is saved only in this browser.</div>
+      <div class="foot-controls" id="foot-controls"></div>
+      <div class="attribution" id="attribution"></div>
+    </div>
+  </footer>
+</div>
+
+<!-- Shared highlight popover -->
+<div class="hl-pop" id="hl-pop" hidden>
+  <button data-act="hl">Highlight</button>
+  <button data-act="rm" class="rm">Remove</button>
+</div>
+
+<!-- Print target -->
+<div id="print-root" class="print-root"></div>
+
+<script src="sessions.js"></script>
+<script>
+(function () {
+  "use strict";
+  var MLG = window.MLG, META = MLG.meta, P = MLG.passages, S = MLG.sessions;
+
+  // ---------- storage ----------
+  var K = {
+    sess: function (n) { return "mlg.v1.session." + n; },
+    meta: "mlg.v1.meta",
+    timer: function (n) { return "mlg.v1.timer." + n; }
+  };
+  function readJSON(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+  function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+  function defaultSession(n) {
+    var s = S[n - 1];
+    return {
+      role: null, name: "", date: "",
+      highlights: {}, scriptureNotes: {},
+      answers: s.questions.map(function () { return { text: "", share: false }; }),
+      commitment: { what: "", howOften: "", howWeKnow: "", share: true },
+      othersCommitments: META.couples.map(function (c) { return { who: c, what: "" }; }),
+      lastMonthOutcome: "", notes: "", qIndex: 0
+    };
+  }
+  function loadSession(n) {
+    var d = defaultSession(n), saved = readJSON(K.sess(n), null);
+    if (!saved) return d;
+    // shallow-merge to tolerate older/newer shapes
+    for (var key in d) if (!(key in saved)) saved[key] = d[key];
+    if (!saved.answers || saved.answers.length !== d.answers.length) saved.answers = d.answers;
+    if (!saved.commitment) saved.commitment = d.commitment;
+    if (!saved.othersCommitments) saved.othersCommitments = d.othersCommitments;
+    if (!saved.highlights) saved.highlights = {};
+    if (!saved.scriptureNotes) saved.scriptureNotes = {};
+    return saved;
+  }
+
+  var meta0 = readJSON(K.meta, { lastSession: 1 });
+  var state = { n: meta0.lastSession || 1, tab: "start", data: null };
+  state.data = loadSession(state.n);
+
+  var saveTimer = null;
+  function persist() { writeJSON(K.sess(state.n), state.data); }
+  function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(persist, 300); }
+
+  // ---------- helpers ----------
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function q(sel, root) { return (root || document).querySelector(sel); }
+  function panelEl(tab) { return q('.panel[data-tab="' + tab + '"]'); }
+  function sess() { return S[state.n - 1]; }
+  function isLeader() { return state.data.role === "leader"; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function isDone(n) { var d = readJSON(K.sess(n), null); return !!(d && d.commitment && d.commitment.what && d.commitment.what.trim()); }
+
+  var TABS = [
+    { id: "start", label: "Start" }, { id: "scripture", label: "Scripture" },
+    { id: "message", label: "Message" }, { id: "questions", label: "Questions" },
+    { id: "commitment", label: "Commitment" }, { id: "share", label: "Share" },
+    { id: "close", label: "Close" }
+  ];
+
+  // ---------- scripture rendering ----------
+  function mergeRanges(list) {
+    var r = (list || []).slice().filter(function (x) { return x && x.end > x.start; })
+      .sort(function (a, b) { return a.start - b.start; });
+    var out = [];
+    for (var i = 0; i < r.length; i++) {
+      var cur = { start: r[i].start, end: r[i].end };
+      while (i + 1 < r.length && r[i + 1].start <= cur.end) { cur.end = Math.max(cur.end, r[++i].end); }
+      out.push(cur);
+    }
+    return out;
+  }
+  function subtractRange(list, a, b) {
+    var out = [];
+    mergeRanges(list).forEach(function (r) {
+      if (r.end <= a || r.start >= b) { out.push(r); return; }
+      if (r.start < a) out.push({ start: r.start, end: a });
+      if (r.end > b) out.push({ start: b, end: r.end });
+    });
+    return out;
+  }
+  function coveringRange(list, off) {
+    var m = mergeRanges(list);
+    for (var i = 0; i < m.length; i++) if (m[i].start <= off && off < m[i].end) return m[i];
+    return null;
+  }
+  function scriptureInner(p, hls) {
+    var plain = p.plain, len = plain.length, H = mergeRanges(hls);
+    var vStart = {}; p.verses.forEach(function (v) { vStart[v.start] = v.vn; });
+    var bounds = {};
+    bounds[0] = 1; bounds[len] = 1;
+    p.verses.forEach(function (v) { bounds[v.start] = 1; });
+    H.forEach(function (h) { bounds[h.start] = 1; bounds[h.end] = 1; });
+    for (var i = 0; i < len; i++) if (plain[i] === "\n") { bounds[i] = 1; bounds[i + 1] = 1; }
+    var pts = Object.keys(bounds).map(Number).sort(function (a, b) { return a - b; });
+    function inHL(a) { for (var k = 0; k < H.length; k++) if (H[k].start <= a && a < H[k].end) return true; return false; }
+    var html = "";
+    for (var j = 0; j < pts.length - 1; j++) {
+      var a = pts[j], b = pts[j + 1];
+      if (b <= a) continue;
+      if (vStart[a] != null) {
+        html += '<sup class="vn' + (a === 0 ? ' first' : '') + '" data-o="' + a + '">' + vStart[a] + "</sup>";
+      }
+      var seg = plain.slice(a, b);
+      if (seg === "\n") { html += '<br data-o="' + a + '" />'; continue; }
+      var tag = inHL(a) ? "mark" : "span";
+      var cls = inHL(a) ? "hl" : "tx";
+      html += "<" + tag + ' class="' + cls + '" data-o="' + a + '">' + esc(seg) + "</" + tag + ">";
+    }
+    return html;
+  }
+
+  // ---------- tabs ----------
+  function buildTabs() {
+    var t = q("#tabs"); t.innerHTML = "";
+    TABS.forEach(function (tab, i) {
+      var b = document.createElement("button");
+      b.className = "tab"; b.type = "button"; b.setAttribute("role", "tab");
+      b.dataset.tab = tab.id;
+      b.innerHTML = '<span class="num">' + (i + 1) + "</span>" + esc(tab.label);
+      b.addEventListener("click", function () { switchTab(tab.id); });
+      t.appendChild(b);
+    });
+  }
+  function switchTab(id) {
+    hidePop();
+    state.tab = id;
+    document.querySelectorAll(".tab").forEach(function (b) {
+      b.setAttribute("aria-selected", b.dataset.tab === id ? "true" : "false");
+    });
+    document.querySelectorAll(".panel").forEach(function (pn) { pn.classList.toggle("active", pn.dataset.tab === id); });
+    renderActive();
+    q("#main").scrollTop = 0; window.scrollTo(0, 0);
+    manageTimerLoop();
+  }
+  function renderActive() { RENDER[state.tab](); }
+
+  function navFooter(nextId, nextLabel) {
+    if (!nextId) return "";
+    return '<div class="panel-nav"><span class="spacer"></span>' +
+      '<button class="primary next" data-next="' + nextId + '">' + esc(nextLabel) + " →</button></div>";
+  }
+
+  // ---------- panels ----------
+  var RENDER = {};
+
+  RENDER.start = function () {
+    var el = panelEl("start"), s = sess(), d = state.data;
+    var chips = S.map(function (x) {
+      var cur = x.n === state.n;
+      return '<button class="session-chip" data-goto="' + x.n + '" aria-current="' + (cur ? "true" : "false") + '">' +
+        '<span class="n">Session ' + x.n + (isDone(x.n) ? ' · <span class="done">committed</span>' : "") + "</span>" +
+        '<span class="t">' + esc(x.title) + "</span></button>";
+    }).join("");
+
+    var lastMonth = "";
+    if (state.n > 1) {
+      var prev = readJSON(K.sess(state.n - 1), null);
+      var prevC = prev && prev.commitment ? prev.commitment : null;
+      lastMonth =
+        '<div class="card"><h3>Last month — how did it go?</h3>' +
+        (prevC && prevC.what ?
+          '<p class="hint" style="margin-bottom:.7rem">Session ' + (state.n - 1) + " · " + esc(S[state.n - 2].title) +
+          '</p><p style="font-family:var(--serif);font-size:1.1rem">“' + esc(prevC.what) + "”</p>" +
+          (prevC.howWeKnow ? '<p class="hint">We’d know it happened when: ' + esc(prevC.howWeKnow) + "</p>" : "") :
+          '<p class="hint">No commitment saved from last session on this device.</p>') +
+        '<label style="margin-top:1rem" for="lmo">How did it actually land — wins and misses?</label>' +
+        '<textarea id="lmo" data-field="lastMonthOutcome" rows="3">' + esc(d.lastMonthOutcome) + "</textarea></div>";
+    }
+
+    el.innerHTML =
+      '<div class="eyebrow">Start</div>' +
+      '<h2 class="tab-title">Choose tonight’s session</h2>' +
+      '<div class="session-picker">' + chips + "</div>" +
+      '<div class="measure">' +
+      '<div class="eyebrow" style="color:var(--ink-soft)">Session ' + s.n + "</div>" +
+      '<h2 class="tab-title" style="margin-bottom:.6rem">' + esc(s.title) + "</h2>" +
+      '<p class="premise">' + esc(s.premise) + "</p>" +
+      '<div class="card"><h3>How the night runs</h3><p class="runs">' + esc(META.howItRuns) + "</p></div>" +
+      '<div class="card stack">' +
+      '<div><label for="nm">Your name (or your names)</label>' +
+      '<input id="nm" type="text" data-field="name" value="' + esc(d.name) + '" placeholder="e.g. Tristan & Elyse" /></div>' +
+      '<div><label for="dt">Date <span class="hint">optional</span></label>' +
+      '<input id="dt" type="date" data-field="date" value="' + esc(d.date) + '" /></div>' +
+      "</div>" + lastMonth + "</div>" +
+      navFooter("scripture", "Next: Scripture");
+
+    el.querySelectorAll("[data-goto]").forEach(function (b) {
+      b.addEventListener("click", function () { gotoSession(+b.dataset.goto); });
+    });
+  };
+
+  RENDER.scripture = function () {
+    var el = panelEl("scripture"), s = sess(), d = state.data;
+    var body = s.scripture.map(function (pid) {
+      var p = P[pid];
+      if (!p) return '<div class="passage"><em>Missing passage: ' + esc(pid) + " (run the build script).</em></div>";
+      var note = d.scriptureNotes[pid] || "";
+      return '<div class="passage" data-pid="' + pid + '">' +
+        '<div class="ref-label">' + esc(p.label) + "</div>" +
+        '<div class="scripture-text" data-pid="' + pid + '">' + scriptureInner(p, d.highlights[pid]) + "</div>" +
+        '<div class="attrib-inline">NLT</div>' +
+        '<div class="notes-block"><label for="nt-' + pid + '">What stood out to you? ' +
+        '<span class="hint">Optional. Nobody sees this but you.</span></label>' +
+        '<textarea id="nt-' + pid + '" data-note="' + pid + '" rows="2">' + esc(note) + "</textarea></div></div>";
+    }).join("");
+    el.innerHTML =
+      '<div class="eyebrow">Scripture</div>' +
+      '<h2 class="tab-title">Read it slowly</h2>' +
+      '<p class="hint measure" style="margin-bottom:1.6rem">Select any words to highlight them. Highlights stay on this device, month to month, and print into your PDF.</p>' +
+      body + navFooter("message", "Next: Message");
+    wireScripture(el);
+  };
+
+  RENDER.message = function () {
+    var el = panelEl("message"), s = sess();
+    var landing = '<div class="landing"><div class="lk">The landing</div><p>' + esc(s.landing) + "</p></div>";
+    var beatsHTML = s.beats.map(function (b, i) {
+      return '<div class="beat"><div class="bn">' + (i + 1) + '</div><p>' + esc(b) + "</p></div>";
+    }).join("");
+    var html = '<div class="eyebrow">Message</div><h2 class="tab-title">' + esc(s.title) + "</h2>" +
+      '<p class="premise measure">' + esc(s.premise) + "</p>";
+
+    if (isLeader()) {
+      html += '<div class="measure">' + beatsHTML + landing;
+      if (s.leaderNote) html += '<div class="leader-note"><div class="lk">Leader note</div><p style="margin:0">' + esc(s.leaderNote) + "</p></div>";
+      // couple-time script with editable return time
+      var rt = state._returnTime || "";
+      var scriptText = META.coupleTimeScript.replace("[time]", rt ? formatTime(rt) : "[return time]");
+      html += '<div class="script-box"><div class="lk">Before couple time — read this aloud</div>' +
+        '<p style="margin:.2rem 0 .8rem" id="ct-script">' + esc(scriptText) + "</p>" +
+        '<label for="rt">Return time (everyone rejoins) <span class="hint">also post this into the group chat</span></label>' +
+        '<input id="rt" type="time" value="' + esc(rt) + '" style="max-width:12rem" /></div>';
+      html += '<details class="notes-disclosure" style="margin-top:1.2rem"><summary>Run sheet — 75 minutes</summary>' +
+        '<span class="leader-only-flag">Leader view</span><table class="run-sheet"><tbody>' +
+        META.runSheet.map(function (r) { return '<tr><td class="t">' + esc(r.time) + "</td><td>" + esc(r.block) + "</td></tr>"; }).join("") +
+        "</tbody></table></details>";
+      if (s.n === 1) html += '<div class="leader-note" style="margin-top:1.2rem"><div class="lk">Announce the rhythm tonight</div>' +
+        '<p style="margin:0 0 .6rem">' + esc(META.session1Rhythm) + "</p><p class='hint' style='margin:0'>" + esc(META.leaderTip) + "</p></div>";
+      html += "</div>";
+    } else {
+      html += landing +
+        '<details class="notes-disclosure measure" style="margin-top:1.4rem"><summary>Tonight’s notes</summary>' +
+        '<div style="padding:.4rem 0 1rem">' + beatsHTML + "</div></details>";
+    }
+    html += navFooter("questions", "Next: Questions");
+    el.innerHTML = html;
+
+    var rtInput = q("#rt", el);
+    if (rtInput) rtInput.addEventListener("input", function () {
+      state._returnTime = rtInput.value;
+      var scr = q("#ct-script", el);
+      scr.textContent = META.coupleTimeScript.replace("[time]", rtInput.value ? formatTime(rtInput.value) : "[return time]");
+    });
+  };
+
+  RENDER.questions = function () {
+    var el = panelEl("questions"), s = sess(), d = state.data;
+    var qi = clamp(d.qIndex || 0, 0, s.questions.length - 1);
+    d.qIndex = qi;
+    var a = d.answers[qi];
+    var dots = s.questions.map(function (_, i) {
+      var cls = "dot" + (i === qi ? " on" : (d.answers[i].text.trim() ? " filled" : ""));
+      return '<span class="' + cls + '"></span>';
+    }).join("");
+    var last = qi === s.questions.length - 1;
+
+    el.innerHTML =
+      '<div class="eyebrow">Questions</div>' +
+      timerBarHTML() +
+      '<div class="q-screen measure">' +
+      '<div class="q-count">Question ' + (qi + 1) + " of " + s.questions.length + "</div>" +
+      '<p class="q-text">' + esc(s.questions[qi]) + "</p>" +
+      '<textarea id="ans" rows="6" placeholder="As much or as little as you want.">' + esc(a.text) + "</textarea>" +
+      '<label class="share-toggle"><input type="checkbox" id="ashare"' + (a.share ? " checked" : "") + " /> Include this in what I share</label>" +
+      '<div class="q-dots">' + dots + "</div>" +
+      '<div class="panel-nav" style="margin-top:1rem">' +
+      '<button class="ghost" id="qprev"' + (qi === 0 ? " disabled" : "") + ">← Back</button>" +
+      '<span class="spacer"></span>' +
+      '<button class="primary" id="qnext">' + (last ? "Next: Commitment →" : "Next question →") + "</button>" +
+      "</div></div>";
+
+    var ans = q("#ans", el), ashare = q("#ashare", el);
+    ans.addEventListener("input", function () { a.text = ans.value; scheduleSave(); });
+    ashare.addEventListener("change", function () { a.share = ashare.checked; scheduleSave(); });
+    q("#qprev", el).addEventListener("click", function () { if (qi > 0) { d.qIndex = qi - 1; persist(); RENDER.questions(); } });
+    q("#qnext", el).addEventListener("click", function () {
+      if (last) { switchTab("commitment"); }
+      else { d.qIndex = qi + 1; persist(); RENDER.questions(); }
+    });
+    wireTimer(el);
+  };
+
+  RENDER.commitment = function () {
+    var el = panelEl("commitment"), s = sess(), c = state.data.commitment;
+    el.innerHTML =
+      '<div class="commit-stage">' +
+      '<div class="eyebrow">Commitment</div>' +
+      '<h2 class="tab-title">Our commitment this month</h2>' +
+      '<p class="commit-lead">' + esc(s.commitment) + "</p>" +
+      '<div class="commit-field"><label for="c-what">One concrete habit — not a sentiment</label>' +
+      '<textarea id="c-what" class="big" rows="2" data-c="what">' + esc(c.what) + "</textarea></div>" +
+      '<div class="commit-row">' +
+      '<div class="commit-field"><label for="c-often">How often</label>' +
+      '<input id="c-often" type="text" data-c="howOften" value="' + esc(c.howOften) + '" placeholder="e.g. every Sunday night" /></div>' +
+      '<div class="commit-field"><label for="c-know">How we’ll know it happened</label>' +
+      '<input id="c-know" type="text" data-c="howWeKnow" value="' + esc(c.howWeKnow) + '" placeholder="e.g. it’s in both our calendars" /></div>' +
+      "</div>" +
+      '<div class="commit-sign"><span>' + esc(state.data.name || "Signed") + "</span><span>" + esc(prettyDate(state.data.date) || todayPretty()) + "</span></div>" +
+      '<label class="commit-share"><input type="checkbox" id="c-share"' + (c.share ? " checked" : "") + " /> Include our commitment in what we share</label>" +
+      "</div>" + navFooter("share", "Next: Share");
+
+    el.querySelectorAll("[data-c]").forEach(function (inp) {
+      inp.addEventListener("input", function () { c[inp.dataset.c] = inp.value; scheduleSave(); });
+    });
+    q("#c-share", el).addEventListener("change", function (e) { c.share = e.target.checked; scheduleSave(); });
+  };
+
+  RENDER.share = function () {
+    var el = panelEl("share"), d = state.data;
+    var rows = d.othersCommitments.map(function (r, i) {
+      return '<div class="others-row" data-i="' + i + '">' +
+        '<input type="text" data-who="' + i + '" value="' + esc(r.who) + '" placeholder="Couple" aria-label="Couple" />' +
+        '<input type="text" data-what="' + i + '" value="' + esc(r.what) + '" placeholder="Their commitment" aria-label="Their commitment" />' +
+        '<button class="rm-row" data-rm="' + i + '" title="Remove row" aria-label="Remove row">✕</button></div>';
+    }).join("");
+    el.innerHTML =
+      '<div class="eyebrow">Share</div><h2 class="tab-title">Into the group chat</h2>' +
+      '<div class="card measure"><h3>Your message</h3>' +
+      '<p class="hint" style="margin-bottom:.7rem">Built from what you ticked, plus your commitment. Copy it, then paste into the chat.</p>' +
+      '<textarea class="draft-box" id="draft" rows="10" readonly aria-label="Group chat message">' + esc(buildShareText()) + "</textarea>" +
+      '<div class="copy-row"><button class="primary" id="copy">Copy for group chat</button><span class="copied" id="copied">Copied.</span></div></div>' +
+      '<div class="card measure"><h3>Everyone else’s commitments</h3>' +
+      '<p class="hint" style="margin-bottom:.9rem">Jot these down as they’re read out. They go into your PDF, so the accountability survives past tonight.</p>' +
+      rows +
+      '<button id="add-row" style="margin-top:.5rem">+ Add a couple</button></div>' +
+      navFooter("close", "Next: Close");
+
+    q("#copy", el).addEventListener("click", function () { doCopy(q("#draft", el), q("#copied", el)); });
+    el.querySelectorAll("[data-who]").forEach(function (inp) {
+      inp.addEventListener("input", function () { d.othersCommitments[+inp.dataset.who].who = inp.value; scheduleSave(); });
+    });
+    el.querySelectorAll("[data-what]").forEach(function (inp) {
+      inp.addEventListener("input", function () { d.othersCommitments[+inp.dataset.what].what = inp.value; scheduleSave(); });
+    });
+    el.querySelectorAll("[data-rm]").forEach(function (b) {
+      b.addEventListener("click", function () { d.othersCommitments.splice(+b.dataset.rm, 1); persist(); RENDER.share(); });
+    });
+    q("#add-row", el).addEventListener("click", function () { d.othersCommitments.push({ who: "", what: "" }); persist(); RENDER.share(); });
+  };
+
+  RENDER.close = function () {
+    var el = panelEl("close"), s = sess();
+    var html = '<div class="eyebrow">Close</div><h2 class="tab-title">Before everyone drops off</h2>' +
+      '<p class="closing-words">' + esc(s.closing) + "</p>" +
+      '<div class="card measure"><h3>In two weeks</h3>' +
+      '<p>You’ll get a note in the group chat asking for one honest line about how it’s going:</p>' +
+      '<p style="font-family:var(--serif);font-size:1.15rem;font-style:italic">“' + esc(s.day14) + '”</p></div>';
+
+    if (isLeader()) {
+      html += '<div class="card measure"><h3>Day-14 message <span class="leader-only-flag" style="vertical-align:middle">Leader</span></h3>' +
+        '<p class="hint" style="margin-bottom:.7rem">Send this into the group chat two weeks from tonight. Whoever sends it goes first.</p>' +
+        '<textarea class="draft-box" id="d14" rows="6">' + esc(buildDay14Text(s)) + "</textarea>" +
+        '<div class="copy-row"><button class="primary" id="copy14">Copy this message</button><span class="copied" id="copied14">Copied.</span></div></div>';
+    }
+
+    html += '<div class="card measure"><h3>Take it with you</h3>' +
+      '<p class="hint" style="margin-bottom:.5rem">Everything you typed goes into the PDF — the toggles only shape the group-chat message, not your keepsake.</p>' +
+      '<div class="export-row"><button class="primary" id="export">Export PDF</button>' +
+      (s.n === 12 ? '<button id="exportYear">Export the year</button>' : "") + "</div></div>";
+
+    el.innerHTML = html;
+
+    if (isLeader()) q("#copy14", el).addEventListener("click", function () { doCopy(q("#d14", el), q("#copied14", el)); });
+    q("#export", el).addEventListener("click", function () { exportPDF(); });
+    var ey = q("#exportYear", el); if (ey) ey.addEventListener("click", function () { exportYear(); });
+  };
+
+  // ---------- share text ----------
+  function buildShareText() {
+    var d = state.data, s = sess();
+    var head = (d.name ? d.name + " — " : "") + "Session " + s.n + ", " + s.title;
+    var lines = [head, ""];
+    var shared = d.answers.filter(function (a) { return a.share && a.text.trim(); }).map(function (a) { return a.text.trim(); });
+    lines.push("What we’re sharing:");
+    if (shared.length) shared.forEach(function (t) { lines.push(t); });
+    else lines.push("(nothing ticked yet)");
+    if (d.commitment.share && (d.commitment.what.trim() || d.commitment.howWeKnow.trim())) {
+      lines.push("", "Our commitment this month:");
+      if (d.commitment.what.trim()) lines.push(d.commitment.what.trim() + (d.commitment.howOften.trim() ? " — " + d.commitment.howOften.trim() : ""));
+      if (d.commitment.howWeKnow.trim()) lines.push("We’ll know it happened because " + d.commitment.howWeKnow.trim() + ".");
+    }
+    return lines.join("\n");
+  }
+  function buildDay14Text(s) {
+    return "Two-week check-in — Session " + s.n + ", " + s.title + ".\n\n" + s.day14 +
+      "\n\nOne honest line each. I’ll go first.";
+  }
+
+  function doCopy(area, msg) {
+    var text = area.value;
+    function ok() { msg.classList.add("show"); setTimeout(function () { msg.classList.remove("show"); }, 1800); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok, function () { fallback(); });
+    } else fallback();
+    function fallback() { area.removeAttribute("readonly"); area.focus(); area.select(); try { document.execCommand("copy"); ok(); } catch (e) {} area.setAttribute("readonly", "readonly"); }
+  }
+
+  // ---------- timer ----------
+  var timerLoop = null;
+  function timerState() { return readJSON(K.timer(state.n), null); }
+  function timerBarHTML() {
+    return '<div class="timer-bar" id="timer"><div class="timer-read" id="t-read">' + fmtRemain(remain()) + "</div>" +
+      '<div class="timer-label">Couple time — ' + META.coupleTimeMinutes + " minutes. Start it when you’re ready. Nobody’s left to call time once everyone’s off the call.</div>" +
+      '<button id="t-btn">' + (timerState() && remain() > 0 ? "Reset" : "Start") + "</button></div>";
+  }
+  function remain() { var t = timerState(); if (!t || !t.endAt) return META.coupleTimeMinutes * 60; var r = Math.round((t.endAt - Date.now()) / 1000); return r; }
+  function fmtRemain(sec) { if (sec < 0) sec = 0; var m = Math.floor(sec / 60), s = sec % 60; return m + ":" + (s < 10 ? "0" : "") + s; }
+  function wireTimer(el) {
+    var btn = q("#t-btn", el);
+    btn.addEventListener("click", function () {
+      var t = timerState();
+      if (t && remain() > 0) { localStorage.removeItem(K.timer(state.n)); }
+      else { writeJSON(K.timer(state.n), { endAt: Date.now() + META.coupleTimeMinutes * 60000 }); }
+      RENDER.questions();
+    });
+    paintTimer();
+  }
+  function paintTimer() {
+    var bar = q("#timer"); if (!bar) return;
+    var read = q("#t-read"), sec = remain(), active = timerState() && timerState().endAt;
+    read.textContent = fmtRemain(sec);
+    bar.classList.toggle("amber", active && sec <= 300 && sec > 60);
+    bar.classList.toggle("red", active && sec <= 60 && sec > 0);
+    bar.classList.toggle("done", active && sec <= 0);
+    if (active && sec <= 0) q("#t-btn").textContent = "Start";
+  }
+  function manageTimerLoop() {
+    clearInterval(timerLoop); timerLoop = null;
+    if (state.tab === "questions") timerLoop = setInterval(paintTimer, 1000);
+  }
+  function formatTime(v) { // "HH:MM" -> "h:MM am/pm"
+    if (!v) return v; var p = v.split(":"), h = +p[0], m = p[1]; var ap = h >= 12 ? "pm" : "am"; var hh = h % 12; if (hh === 0) hh = 12; return hh + ":" + m + " " + ap;
+  }
+
+  // ---------- dates ----------
+  function prettyDate(v) { if (!v) return ""; var d = new Date(v + "T00:00:00"); if (isNaN(d)) return v; return d.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" }); }
+  function todayPretty() { return new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }); }
+
+  // ---------- scripture wiring (highlight) ----------
+  var pending = null; // {pid, start, end, mode}
+  function wireScripture(root) {
+    root.querySelectorAll(".scripture-text").forEach(function (box) {
+      box.addEventListener("mouseup", function () { setTimeout(function () { onSelect(box); }, 0); });
+      box.addEventListener("click", function (e) {
+        var m = e.target.closest && e.target.closest("mark.hl");
+        if (m && window.getSelection().isCollapsed) { onMarkClick(box, m); }
+      });
+    });
+    root.querySelectorAll("[data-note]").forEach(function (ta) {
+      ta.addEventListener("input", function () { state.data.scriptureNotes[ta.dataset.note] = ta.value; scheduleSave(); });
+    });
+  }
+  function resolvePoint(node, offset) {
+    var el = node.nodeType === 3 ? node.parentElement : node;
+    var holder = el && el.closest ? el.closest("[data-o]") : null;
+    if (holder) {
+      var base = +holder.dataset.o;
+      if (node.nodeType === 3) return base + offset;
+      return base + (offset > 0 ? (holder.textContent || "").length : 0);
+    }
+    if (node.nodeType === 1 && node.childNodes.length) {
+      var idx = clamp(offset, 0, node.childNodes.length - 1);
+      var child = node.childNodes[idx];
+      var h2 = child && child.nodeType === 1 && child.dataset && child.dataset.o != null ? child :
+        (child && child.parentElement ? child.parentElement.closest("[data-o]") : null);
+      if (h2) return +h2.dataset.o;
+    }
+    return null;
+  }
+  function onSelect(box) {
+    var sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) { return; }
+    var r = sel.getRangeAt(0);
+    if (!box.contains(r.startContainer) || !box.contains(r.endContainer)) return;
+    var pid = box.dataset.pid, plain = P[pid].plain, len = plain.length;
+    var a = resolvePoint(r.startContainer, r.startOffset), b = resolvePoint(r.endContainer, r.endOffset);
+    if (a == null || b == null) return;
+    if (a > b) { var t = a; a = b; b = t; }
+    a = clamp(a, 0, len); b = clamp(b, 0, len);
+    while (a < b && /\s/.test(plain[a])) a++;
+    while (b > a && /\s/.test(plain[b - 1])) b--;
+    if (b - a < 1) return;
+    pending = { pid: pid, start: a, end: b, mode: "sel" };
+    var overlaps = subtractRange(state.data.highlights[pid], a, b).length !== mergeRanges(state.data.highlights[pid]).length ||
+      coveringRange(state.data.highlights[pid], a);
+    showPop(r.getBoundingClientRect(), !!overlaps, true);
+  }
+  function onMarkClick(box, mark) {
+    var pid = box.dataset.pid, off = +mark.dataset.o;
+    var cov = coveringRange(state.data.highlights[pid], off);
+    if (!cov) return;
+    pending = { pid: pid, start: cov.start, end: cov.end, mode: "mark" };
+    showPop(mark.getBoundingClientRect(), true, false);
+  }
+  function showPop(rect, showRemove, showAdd) {
+    var pop = q("#hl-pop");
+    pop.querySelector('[data-act="hl"]').style.display = showAdd ? "" : "none";
+    pop.querySelector('[data-act="rm"]').style.display = showRemove ? "" : "none";
+    pop.hidden = false; pop.style.position = "fixed"; pop.style.visibility = "hidden";
+    var pw = pop.offsetWidth, ph = pop.offsetHeight;
+    var top = rect.top - ph - 8; if (top < 8) top = rect.bottom + 8;
+    var left = clamp(rect.left + rect.width / 2 - pw / 2, 8, window.innerWidth - pw - 8);
+    pop.style.top = top + "px"; pop.style.left = left + "px"; pop.style.visibility = "visible";
+  }
+  function hidePop() { var p = q("#hl-pop"); if (p) p.hidden = true; pending = null; }
+  function commitHL(add) {
+    if (!pending) return;
+    var pid = pending.pid, hs = state.data.highlights;
+    if (add) hs[pid] = mergeRanges((hs[pid] || []).concat([{ start: pending.start, end: pending.end }]));
+    else hs[pid] = subtractRange(hs[pid], pending.start, pending.end);
+    persist(); hidePop();
+    var sel = window.getSelection(); if (sel) sel.removeAllRanges();
+    RENDER.scripture();
+  }
+  q("#hl-pop").addEventListener("mousedown", function (e) { e.preventDefault(); });
+  q("#hl-pop").querySelector('[data-act="hl"]').addEventListener("click", function () { commitHL(true); });
+  q("#hl-pop").querySelector('[data-act="rm"]').addEventListener("click", function () { commitHL(false); });
+  document.addEventListener("mousedown", function (e) {
+    var pop = q("#hl-pop");
+    if (!pop.hidden && !pop.contains(e.target) && !(e.target.closest && e.target.closest(".scripture-text"))) hidePop();
+  });
+  window.addEventListener("scroll", hidePop, true);
+
+  // ---------- footer ----------
+  function renderFooter() {
+    var fc = q("#foot-controls");
+    fc.innerHTML =
+      '<span>Viewing as <b>' + (isLeader() ? "leader" : "joining in") + "</b></span>" +
+      '<button id="switch-role">Switch</button><span class="sep">·</span>' +
+      '<button id="fresh">Start this session fresh</button>' +
+      '<button class="danger" id="clear">Clear everything</button>';
+    q("#attribution").textContent = META.attribution;
+    q("#switch-role", fc).addEventListener("click", function () {
+      state.data.role = isLeader() ? "participant" : "leader"; persist(); renderFooter(); renderActive(); updateTag();
+    });
+    q("#fresh", fc).addEventListener("click", function () {
+      if (confirm("Start Session " + state.n + " fresh on this device? This clears what you typed for this session only.")) {
+        var role = state.data.role; localStorage.removeItem(K.timer(state.n));
+        state.data = defaultSession(state.n); state.data.role = role; persist(); renderActive(); updateTag();
+      }
+    });
+    q("#clear", fc).addEventListener("click", function () {
+      if (confirm("Clear everything for every session on this device? This cannot be undone.")) {
+        Object.keys(localStorage).forEach(function (k) { if (k.indexOf("mlg.v1.") === 0) localStorage.removeItem(k); });
+        state.data = defaultSession(state.n); state.data.role = null; writeJSON(K.meta, { lastSession: state.n });
+        showGate();
+      }
+    });
+  }
+  function updateTag() {
+    q("#session-tag").innerHTML = "Session <b>" + state.n + "</b> · " + esc(sess().title) +
+      ' &nbsp;<span class="role-pill">' + (isLeader() ? "leading" : "joining in") + "</span>";
+  }
+
+  // ---------- session / gate flow ----------
+  function gotoSession(n) {
+    if (n === state.n) { switchTab("start"); return; }
+    persist();
+    state.n = n; state.data = loadSession(n); state._returnTime = "";
+    writeJSON(K.meta, { lastSession: n });
+    if (!state.data.role) { showGate(); }
+    else { updateTag(); renderFooter(); switchTab("start"); }
+  }
+  function showGate() {
+    q("#app").hidden = true;
+    var g = q("#gate"); g.hidden = false;
+    q("#gate-session").textContent = "Session " + state.n + " — " + sess().title;
+  }
+  function chooseRole(role) {
+    state.data.role = role; persist();
+    q("#gate").hidden = true; q("#app").hidden = false;
+    updateTag(); renderFooter(); switchTab("start");
+  }
+  document.querySelectorAll("#gate [data-role]").forEach(function (b) {
+    b.addEventListener("click", function () { chooseRole(b.dataset.role); });
+  });
+
+  // ---------- global input autosave (name/date/notes/lastMonth) ----------
+  document.addEventListener("input", function (e) {
+    var f = e.target.dataset && e.target.dataset.field;
+    if (f) { state.data[f] = e.target.value; scheduleSave(); }
+  });
+  // panel-nav next buttons (delegated)
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-next]");
+    if (b) switchTab(b.dataset.next);
+  });
+  // arrow-key tab nav (not while typing)
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    var a = document.activeElement, tn = a && a.tagName;
+    if (tn === "INPUT" || tn === "TEXTAREA" || tn === "SELECT" || (a && a.isContentEditable)) return;
+    if (q("#gate") && !q("#gate").hidden) return;
+    var i = TABS.map(function (t) { return t.id; }).indexOf(state.tab);
+    if (e.key === "ArrowRight" && i < TABS.length - 1) switchTab(TABS[i + 1].id);
+    if (e.key === "ArrowLeft" && i > 0) switchTab(TABS[i - 1].id);
+  });
+  window.addEventListener("beforeunload", persist);
+
+  // ---------- PDF builders ----------
+  function scripturePrint(s, d) {
+    return s.scripture.map(function (pid) {
+      var p = P[pid]; if (!p) return "";
+      var note = (d.scriptureNotes[pid] || "").trim();
+      return '<div style="margin-bottom:14pt"><div class="ref-label">' + esc(p.label) + " · NLT</div>" +
+        '<div>' + scriptureInner(p, d.highlights[pid]) + "</div>" +
+        (note ? '<div class="p-note">' + esc(note) + "</div>" : "") + "</div>";
+    }).join("");
+  }
+  function buildSessionPrint(n) {
+    var s = S[n - 1], d = (n === state.n) ? state.data : loadSession(n), leader = d.role === "leader";
+    var qa = s.questions.map(function (qq, i) {
+      var t = (d.answers[i] && d.answers[i].text || "").trim();
+      return '<div class="p-qa"><div class="p-q">' + (i + 1) + ". " + esc(qq) + "</div>" +
+        '<div class="p-a' + (t ? "" : " empty") + '">' + (t ? esc(t) : "—") + "</div></div>";
+    }).join("");
+    var others = d.othersCommitments.filter(function (r) { return (r.who && r.who.trim()) || (r.what && r.what.trim()); })
+      .map(function (r) { return "<tr><td><b>" + esc(r.who) + "</b></td><td>" + esc(r.what) + "</td></tr>"; }).join("");
+    var c = d.commitment;
+
+    var html =
+      '<div class="print-page p-cover"><div class="p-kicker">Marriage Life Group · Session ' + s.n + "</div>" +
+      "<h1>" + esc(s.title) + "</h1>" +
+      '<div class="p-meta">' + (d.name ? esc(d.name) + "<br/>" : "") + esc(prettyDate(d.date) || "") + "</div>" +
+      '<div class="p-meta" style="font-family:var(--serif);font-style:italic;margin-top:1.4rem;font-size:13pt">' + esc(s.premise) + "</div></div>";
+
+    html += '<div class="print-page"><h2 class="p-h">Scripture</h2><div class="p-scripture">' + scripturePrint(s, d) + "</div></div>";
+
+    html += '<div class="print-page"><h2 class="p-h">The message</h2>' +
+      s.beats.map(function (b) { return '<div class="p-beat">' + esc(b) + "</div>"; }).join("") +
+      '<div class="p-landing">' + esc(s.landing) + "</div>" +
+      (leader && s.leaderNote ? '<div class="p-note" style="margin-top:12pt"><b>Leader note.</b> ' + esc(s.leaderNote) + "</div>" : "") + "</div>";
+
+    html += '<div class="print-page"><h2 class="p-h">Questions &amp; answers</h2>' + qa + "</div>";
+
+    html += '<div class="print-page"><h2 class="p-h">Our commitment</h2><div class="p-commit">' +
+      '<div class="clabel">Our commitment this month</div><div class="cval">' + esc(c.what || "—") + "</div>" +
+      '<div class="clabel">How often</div><div class="cval">' + esc(c.howOften || "—") + "</div>" +
+      '<div class="clabel">How we’ll know it happened</div><div class="cval">' + esc(c.howWeKnow || "—") + "</div>" +
+      '<div style="font-family:var(--serif);font-style:italic;color:#555;margin-top:10pt">' + esc(d.name || "") + " · " + esc(prettyDate(d.date) || "") + "</div></div>" +
+      (others ? '<h2 class="p-h" style="margin-top:18pt">Everyone else’s commitments</h2><table class="p-others"><tbody>' + others + "</tbody></table>" : "") + "</div>";
+
+    if (leader) {
+      html += '<div class="print-page"><h2 class="p-h">Run sheet</h2><table class="p-runsheet"><tbody>' +
+        META.runSheet.map(function (r) { return '<tr><td class="t">' + esc(r.time) + "</td><td>" + esc(r.block) + "</td></tr>"; }).join("") +
+        "</tbody></table></div>";
+    }
+
+    html += '<div class="print-page"><h2 class="p-h">In two weeks</h2>' +
+      '<p style="font-family:var(--serif);font-size:13pt">' + esc(s.day14) + "</p>" +
+      '<div class="p-ruled">' + Array(8).join('<div class="line"></div>') + "</div></div>";
+
+    html += '<div class="print-page"><div class="p-attrib">' + esc(META.attribution) + "</div></div>";
+    return html;
+  }
+  function buildYearPrint() {
+    var items = S.map(function (s) {
+      var d = loadSession(s.n), next = s.n < 12 ? loadSession(s.n + 1) : null;
+      var outcome = next ? (next.lastMonthOutcome || "").trim() : "";
+      return '<div class="p-year-item"><div class="yn">Session ' + s.n + "</div>" +
+        '<div class="yt">' + esc(s.title) + "</div>" +
+        '<div class="p-a"><b>Commitment:</b> ' + esc(d.commitment.what || "—") +
+        (d.commitment.howWeKnow ? " <i>(" + esc(d.commitment.howWeKnow) + ")</i>" : "") + "</div>" +
+        '<div class="p-a"><b>How it went:</b> ' + (outcome ? esc(outcome) : "—") + "</div></div>";
+    }).join("");
+    return '<div class="print-page p-cover"><div class="p-kicker">Marriage Life Group</div><h1>Our year</h1>' +
+      '<div class="p-meta">Twelve commitments, and how each went.</div></div>' +
+      '<div class="print-page"><h2 class="p-h">The year</h2>' + items + "</div>" +
+      '<div class="print-page"><div class="p-attrib">' + esc(META.attribution) + "</div></div>";
+  }
+  function printHTML(html) {
+    var root = q("#print-root"); root.innerHTML = html;
+    function after() { root.innerHTML = ""; window.removeEventListener("afterprint", after); }
+    window.addEventListener("afterprint", after);
+    window.print();
+  }
+  function exportPDF() { persist(); printHTML(buildSessionPrint(state.n)); }
+  function exportYear() { persist(); printHTML(buildYearPrint()); }
+
+  // ---------- boot ----------
+  buildTabs();
+  document.querySelectorAll(".tab")[0].setAttribute("aria-selected", "true");
+  if (!state.data.role) { showGate(); }
+  else { q("#app").hidden = false; updateTag(); renderFooter(); switchTab("start"); }
+
+  // service worker (offline) — ignore failures on file://
+  if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  }
+})();
+</script>
